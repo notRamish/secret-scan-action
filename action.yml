@@ -53,23 +53,23 @@ runs:
   using: composite
   steps:
     - name: Download AccuKnox ASPM Scanner
-  shell: bash
-  run: |
-    set -e
+      shell: bash
+      run: |
+        set -e
 
-    DOWNLOAD_URL="https://github.com/AccuKnox/accuknox-aspm-scanner/releases/download/v0.15.1/accuknox-aspm-scanner-linux-amd64"
+        DOWNLOAD_URL="https://github.com/AccuKnox/accuknox-aspm-scanner/releases/download/v0.15.1/accuknox-aspm-scanner-linux-amd64"
 
-    HTTP_CODE=$(curl -L -sS -w "%{http_code}" \
-      -o accuknox-aspm-scanner "$DOWNLOAD_URL")
-
-    if [ "$HTTP_CODE" != "200" ]; then
-      echo "Scanner download failed. HTTP status: $HTTP_CODE"
-      head -c 200 accuknox-aspm-scanner
-      exit 1
-    fi
-
-    chmod +x accuknox-aspm-scanner
-    file accuknox-aspm-scanner
+        HTTP_CODE=$(curl -L -sS -w "%{http_code}" \
+          -o accuknox-aspm-scanner "$DOWNLOAD_URL")
+    
+        if [ "$HTTP_CODE" != "200" ]; then
+          echo "Scanner download failed. HTTP status: $HTTP_CODE"
+          head -c 200 accuknox-aspm-scanner
+          exit 1
+        fi
+    
+        chmod +x accuknox-aspm-scanner
+        file accuknox-aspm-scanner
 
     - name: Install Secret Scanner
       shell: bash
