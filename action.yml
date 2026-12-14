@@ -1,8 +1,9 @@
+
 name: "AccuKnox Secret Scan"
 description: "Run AccuKnox Secret Security scan on a repository"
 
-branding: 
-  icon: "shield" 
+branding:
+  icon: "shield"
   color: "purple"
 
 inputs:
@@ -69,14 +70,11 @@ runs:
         fi
 
         echo "Downloading AccuKnox ASPM Scanner..."
-        curl -L https://github.com/accuknox/aspm-scanner-cli/releases/download/v0.15.1/accuknox-aspm-scanner -o accuknox-aspm-scanner
+        curl -fL https://github.com/accuknox/aspm-scanner-cli/releases/download/v0.15.1/accuknox-aspm-scanner -o accuknox-aspm-scanner
         chmod +x accuknox-aspm-scanner
 
         echo "Installing local binary and rules (no container image)..."
         ./accuknox-aspm-scanner tool install --type secret
-
-        touch ./results.jsonl
-        chmod 666 ./results.jsonl
 
         # Soft fail argument
         SOFT_FAIL="${SOFT_FAIL//[$'\t\r\n ']}"
@@ -99,10 +97,27 @@ runs:
         [ -n "$ADDITIONAL_ARGUMENTS" ] && ARGS="$ARGS $ADDITIONAL_ARGUMENTS"
 
         echo "Running AccuKnox secret scan..."
-        echo "./accuknox-aspm-scanner scan --keep-results $SOFT_FAIL_ARG secret --command \"$BASE_CMD $ARGS\" "
+        echo "./accuknox-aspm-scanner scan --keep-results $SOFT_FAIL_ARG secret --command \"$BASE_CMD $ARGS\""
+
         ./accuknox-aspm-scanner scan --keep-results $SOFT_FAIL_ARG secret --command "$BASE_CMD $ARGS"
 
+        # Validate JSONL output
+        if [ ! -s results.jsonl ]; then
+          echo "ERROR: Secret scanner did not generate a non-empty results.jsonl file."
+          exit 1
+        fi
+
+        # Validate that every non-empty line is valid JSON
+        while IFS= read -r line || [ -n "$line" ]; do
+          [ -z "$line" ] && continue
+          echo "$line" | jq -e . > /dev/null || {
+            echo "ERROR: Invalid JSONL output detected."
+            exit 1
+          }
+        done < results.jsonl
+
         cp results.jsonl results-secret.jsonl
+        echo "Secret scan results successfully validated."
 
     - name: Upload secret scan artifact
       if: ${{ inputs.upload_results == 'true' }}
@@ -112,4 +127,3 @@ runs:
         path: results-secret.jsonl
         if-no-files-found: error
         retention-days: 30
-      
