@@ -57,6 +57,7 @@ runs:
         ADDITIONAL_ARGUMENTS: ${{ inputs.additional_arguments }}
         SOFT_FAIL: ${{ inputs.soft_fail }}
         BASE_COMMAND: ${{ inputs.base_command }}
+        ACCUKNOX_ENDPOINT: ${{ inputs.accuknox_endpoint }}
       run: |
         set -e
 
@@ -85,7 +86,7 @@ runs:
         fi
 
         echo "Running AccuKnox Secret Scan..."
-        ./accuknox-aspm-scanner scan --keep-results $SOFT_FAIL_ARG secret --command "$BASE_CMD $CMD_ARGS"
+        ./accuknox-aspm-scanner scan --keep-results $SOFT_FAIL_ARG secret --command "$BASE_CMD $ARGS"
 
         # Validate generated result file
         if [ ! -s results.jsonl ]; then
