@@ -14,7 +14,7 @@ inputs:
     description: "CSPM Console endpoint URL"
     required: true
   accuknox_label:
-    description: "Label for scan results in AccuKnox Console"
+    description: "Label ID for scan results in AccuKnox Console"
     required: true
   results:
     description: "Which result types to include: verified, unknown, unverified, filtered_unverified"
@@ -41,7 +41,7 @@ inputs:
     required: false
     default: ""
   upload_results:
-    description: "Upload scan results as GitHub artifact"
+    description: "Upload scan results to AccuKnox CSPM"
     required: false
     default: "true"
 
@@ -51,50 +51,83 @@ runs:
     - name: Run AccuKnox Secret Scan
       shell: bash
       env:
-        ACCUKNOX_TOKEN: ${{ inputs.accuknox_token }}
-        ACCUKNOX_LABEL: ${{ inputs.accuknox_label }}
-        ACCUKNOX_ENDPOINT: ${{ inputs.accuknox_endpoint }}
         RESULTS: ${{ inputs.results }}
         BRANCH: ${{ inputs.branch }}
         EXCLUDE_PATHS: ${{ inputs.exclude_paths }}
         ADDITIONAL_ARGUMENTS: ${{ inputs.additional_arguments }}
         SOFT_FAIL: ${{ inputs.soft_fail }}
         BASE_COMMAND: ${{ inputs.base_command }}
-        UPLOAD_RESULTS: ${{ inputs.upload_results }}
       run: |
-        if [ -z "$ACCUKNOX_TOKEN" ] || [ -z "$ACCUKNOX_LABEL" ] || [ -z "$ACCUKNOX_ENDPOINT" ]; then
-          echo "ERROR: token, label, and endpoint must be provided!"
-          exit 1
-        fi
+        set -e
 
         echo "Downloading AccuKnox ASPM Scanner..."
-        curl -L https://github.com/accuknox/aspm-scanner-cli/releases/download/v0.15.1/accuknox-aspm-scanner -o accuknox-aspm-scanner
+        curl -fL https://github.com/accuknox/aspm-scanner-cli/releases/download/v0.15.1/accuknox-aspm-scanner -o accuknox-aspm-scanner
         chmod +x accuknox-aspm-scanner
 
-        echo "Installing local binary and rules (no container image)..."
+        echo "Installing local binary and rules..."
         ./accuknox-aspm-scanner tool install --type secret
 
-        CMD_ARGS=""
+        # Build base command
         BASE_CMD="filesystem ."
-
         [ -n "$BASE_COMMAND" ] && BASE_CMD="$BASE_COMMAND"
+
+        # Add optional CLI arguments
+        CMD_ARGS=""
         [ -n "$RESULTS" ] && CMD_ARGS="$CMD_ARGS --results $RESULTS"
         [ -n "$BRANCH" ] && CMD_ARGS="$CMD_ARGS --branch $BRANCH"
         [ -n "$EXCLUDE_PATHS" ] && CMD_ARGS="$CMD_ARGS --exclude-paths $EXCLUDE_PATHS"
         [ -n "$ADDITIONAL_ARGUMENTS" ] && CMD_ARGS="$CMD_ARGS $ADDITIONAL_ARGUMENTS"
 
+        # Soft fail argument
         SOFT_FAIL_ARG=""
-        [ "$SOFT_FAIL" = "true" ] && SOFT_FAIL_ARG="--softfail"
+        if [ "$SOFT_FAIL" = "true" ]; then
+          SOFT_FAIL_ARG="--softfail"
+        fi
 
-        echo ./accuknox-aspm-scanner scan --keep-results $SOFT_FAIL_ARG secret --command "$BASE_CMD $CMD_ARGS"
-
+        echo "Running AccuKnox Secret Scan..."
         ./accuknox-aspm-scanner scan --keep-results $SOFT_FAIL_ARG secret --command "$BASE_CMD $CMD_ARGS"
 
-    - name: Upload secret scan results
+        # Validate generated result file
+        if [ ! -s results.jsonl ]; then
+          echo "ERROR: Secret scanner did not generate results.jsonl"
+          exit 1
+        fi
+
+        echo "Secret scan results generated successfully."
+
+    - name: Upload Results to AccuKnox CSPM
       if: ${{ inputs.upload_results == 'true' }}
-      uses: actions/upload-artifact@v4
-      with:
-        name: secret-scan-results
-        path: results.jsonl
-        if-no-files-found: error
-        retention-days: 30
+      shell: bash
+      env:
+        CSPM_ENDPOINT: ${{ inputs.accuknox_endpoint }}
+        CSPM_TOKEN: ${{ inputs.accuknox_token }}
+        CSPM_LABEL: ${{ inputs.accuknox_label }}
+      run: |
+        set -e
+
+        if [ ! -s results.jsonl ]; then
+          echo "ERROR: Results file is missing or empty."
+          exit 1
+        fi
+
+        # Normalize endpoint
+        ENDPOINT="${CSPM_ENDPOINT#https://}"
+        ENDPOINT="${ENDPOINT#http://}"
+        ENDPOINT="${ENDPOINT%/}"
+
+        echo "Uploading Secret Scan Results to AccuKnox..."
+
+        RESPONSE=$(curl -ksS --fail-with-body -X POST \
+          "https://${ENDPOINT}/api/v1/artifact/?data_type=TruffleHog&save_to_s3=true&label_id=${CSPM_LABEL}" \
+          -H "Authorization: Bearer ${CSPM_TOKEN}" \
+          -F "file=@./results.jsonl")
+
+        echo "AccuKnox Response:"
+        echo "$RESPONSE"
+
+        echo "$RESPONSE" | grep -q "File received successfully" || {
+          echo "ERROR: AccuKnox result upload failed."
+          exit 1
+        }
+
+        echo "Secret scan results uploaded successfully."
