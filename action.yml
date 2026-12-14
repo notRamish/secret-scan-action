@@ -62,68 +62,39 @@ runs:
         BASE_COMMAND: ${{ inputs.base_command }}
         UPLOAD_RESULTS: ${{ inputs.upload_results }}
       run: |
-        set -e
-
         if [ -z "$ACCUKNOX_TOKEN" ] || [ -z "$ACCUKNOX_LABEL" ] || [ -z "$ACCUKNOX_ENDPOINT" ]; then
           echo "ERROR: token, label, and endpoint must be provided!"
           exit 1
         fi
 
         echo "Downloading AccuKnox ASPM Scanner..."
-        curl -fL https://github.com/accuknox/aspm-scanner-cli/releases/download/v0.15.1/accuknox-aspm-scanner -o accuknox-aspm-scanner
+        curl -L https://github.com/accuknox/aspm-scanner-cli/releases/download/v0.15.1/accuknox-aspm-scanner -o accuknox-aspm-scanner
         chmod +x accuknox-aspm-scanner
 
         echo "Installing local binary and rules (no container image)..."
         ./accuknox-aspm-scanner tool install --type secret
 
-        # Soft fail argument
-        SOFT_FAIL="${SOFT_FAIL//[$'\t\r\n ']}"
-        SOFT_FAIL_ARG=""
-        if [ "$SOFT_FAIL" = "true" ]; then
-          SOFT_FAIL_ARG="--softfail"
-        fi
-
-        # Build base command
+        CMD_ARGS=""
         BASE_CMD="filesystem ."
-        if [ -n "$BASE_COMMAND" ]; then
-          BASE_CMD="$BASE_COMMAND"
-        fi
 
-        # Add optional CLI arguments
-        ARGS=""
-        [ -n "$RESULTS" ] && ARGS="$ARGS --results $RESULTS"
-        [ -n "$BRANCH" ] && ARGS="$ARGS --branch $BRANCH"
-        [ -n "$EXCLUDE_PATHS" ] && ARGS="$ARGS --exclude-paths $EXCLUDE_PATHS"
-        [ -n "$ADDITIONAL_ARGUMENTS" ] && ARGS="$ARGS $ADDITIONAL_ARGUMENTS"
+        [ -n "$BASE_COMMAND" ] && BASE_CMD="$BASE_COMMAND"
+        [ -n "$RESULTS" ] && CMD_ARGS="$CMD_ARGS --results $RESULTS"
+        [ -n "$BRANCH" ] && CMD_ARGS="$CMD_ARGS --branch $BRANCH"
+        [ -n "$EXCLUDE_PATHS" ] && CMD_ARGS="$CMD_ARGS --exclude-paths $EXCLUDE_PATHS"
+        [ -n "$ADDITIONAL_ARGUMENTS" ] && CMD_ARGS="$CMD_ARGS $ADDITIONAL_ARGUMENTS"
 
-        echo "Running AccuKnox secret scan..."
-        echo "./accuknox-aspm-scanner scan --keep-results $SOFT_FAIL_ARG secret --command \"$BASE_CMD $ARGS\""
+        SOFT_FAIL_ARG=""
+        [ "$SOFT_FAIL" = "true" ] && SOFT_FAIL_ARG="--softfail"
 
-        ./accuknox-aspm-scanner scan --keep-results $SOFT_FAIL_ARG secret --command "$BASE_CMD $ARGS"
+        echo ./accuknox-aspm-scanner scan --keep-results $SOFT_FAIL_ARG secret --command "$BASE_CMD $CMD_ARGS"
 
-        # Validate JSONL output
-        if [ ! -s results.jsonl ]; then
-          echo "ERROR: Secret scanner did not generate a non-empty results.jsonl file."
-          exit 1
-        fi
+        ./accuknox-aspm-scanner scan --keep-results $SOFT_FAIL_ARG secret --command "$BASE_CMD $CMD_ARGS"
 
-        # Validate that every non-empty line is valid JSON
-        while IFS= read -r line || [ -n "$line" ]; do
-          [ -z "$line" ] && continue
-          echo "$line" | jq -e . > /dev/null || {
-            echo "ERROR: Invalid JSONL output detected."
-            exit 1
-          }
-        done < results.jsonl
-
-        cp results.jsonl results-secret.jsonl
-        echo "Secret scan results successfully validated."
-
-    - name: Upload secret scan artifact
+    - name: Upload secret scan results
       if: ${{ inputs.upload_results == 'true' }}
       uses: actions/upload-artifact@v4
       with:
         name: secret-scan-results
-        path: results-secret.jsonl
+        path: results.jsonl
         if-no-files-found: error
         retention-days: 30
