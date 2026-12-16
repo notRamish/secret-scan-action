@@ -1,6 +1,6 @@
 
 name: AccuKnox Secret Scan
-description: Scan Git repositories for secrets using AccuKnox ASPM Scanner and TruffleHog.
+description: Scan Git repositories for secrets using AccuKnox ASPM Scanner.
 
 inputs:
   accuknox_token:
